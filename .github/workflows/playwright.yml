@@ -5,6 +5,13 @@ on:
   pull_request:
     branches: [main, dev/*, hotfix/*]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   designer-e2e-shards:
     timeout-minutes: 90
@@ -63,6 +70,7 @@ jobs:
   test:
     if: ${{ !cancelled() }}
     needs: [designer-e2e-shards]
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -70,6 +78,11 @@ jobs:
         with:
           node-version: 24.x
           package-manager-cache: false
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: |
+            - recursive: true
+              args: [--frozen-lockfile, --strict-peer-dependencies]
 
       - name: Download blob reports from GitHub Actions Artifacts
         uses: actions/download-artifact@v7
@@ -79,7 +92,7 @@ jobs:
           merge-multiple: true
 
       - name: Merge into HTML Report
-        run: npx playwright merge-reports --reporter html ./all-blob-reports
+        run: pnpm exec playwright merge-reports --reporter html ./all-blob-reports
 
       - name: Upload HTML report
         uses: actions/upload-artifact@v6
@@ -138,6 +151,7 @@ jobs:
   chat-client-report:
     if: ${{ !cancelled() }}
     needs: [chat-client-tests]
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -145,6 +159,11 @@ jobs:
         with:
           node-version: 24.x
           package-manager-cache: false
+      - uses: pnpm/action-setup@v5
+        with:
+          run_install: |
+            - recursive: true
+              args: [--frozen-lockfile, --strict-peer-dependencies]
 
       - name: Download blob reports from GitHub Actions Artifacts
         uses: actions/download-artifact@v7
@@ -154,7 +173,7 @@ jobs:
           merge-multiple: true
 
       - name: Merge into HTML Report
-        run: npx playwright merge-reports --reporter html ./all-blob-reports
+        run: pnpm exec playwright merge-reports --reporter html ./all-blob-reports
 
       - name: Upload HTML report
         uses: actions/upload-artifact@v6
