@@ -69,7 +69,7 @@ import {
   CopyRegular,
 } from '@fluentui/react-icons';
 import { RunTreeView } from '../runTreeView';
-import { useWorkflowHasAgentLoop } from '../../../core/state/designerView/designerViewSelectors';
+import { useIsStatelessWorkflow, useWorkflowHasAgentLoop } from '../../../core/state/designerView/designerViewSelectors';
 import { AgentChatContent } from './agentChatContent';
 import { RunHistoryEntryInfo } from './runHistoryEntryInfo';
 import { RunMenu } from './runMenu';
@@ -163,6 +163,9 @@ export const RunHistoryPanel = () => {
       .filter((id) => runIdRegex.test(id));
   }, [filters]);
   const runsByIdsQuery = useRunsByIds(runIdFilterIds);
+  const isRunIdLookup = runIdFilterIds.length > 0;
+  const isFetchingRunList = isRunIdLookup ? runsByIdsQuery.isFetching : runsQuery.isFetching;
+  const runIdLookupError = isRunIdLookup ? runsByIdsQuery.error : undefined;
 
   const selectedRunInstance = useRunInstance();
   const runQuery = useRun(selectedRunInstance?.id);
@@ -273,6 +276,12 @@ export const RunHistoryPanel = () => {
     defaultMessage: 'Failed to load runs',
     description: 'Error message title when runs fail to load',
     id: 'bPyWVY',
+  });
+
+  const runLookupErrorMessageTitle = intl.formatMessage({
+    defaultMessage: 'Failed to look up run',
+    description: 'Error message title when searching for a run by its ID fails for a reason other than the run not existing',
+    id: 'O4tnG4',
   });
 
   const runErrorMessageTitle = intl.formatMessage({
@@ -412,6 +421,12 @@ export const RunHistoryPanel = () => {
     defaultMessage: 'Retry',
     description: 'Retry selected runs button text',
     id: 'oKxHWW',
+  });
+
+  const statelessRetryDisabledTooltip = intl.formatMessage({
+    defaultMessage: 'Retrying runs is disabled for stateless workflows. Switch to stateful in workflow settings to enable this.',
+    description: 'Tooltip shown when retry is disabled for stateless workflows',
+    id: 'ZFkH2i',
   });
 
   const cancelSelectedText = intl.formatMessage({
@@ -564,8 +579,11 @@ export const RunHistoryPanel = () => {
     { count: selectedRunDetails.cancellableCount, total: selectedRunDetails.total }
   );
 
-  const retryTooltip =
-    selectedRunDetails.resubmittableCount > 0 && selectedRunDetails.resubmittableCount < selectedRunDetails.total
+  const isStatelessWorkflow = useIsStatelessWorkflow();
+
+  const retryTooltip = isStatelessWorkflow
+    ? statelessRetryDisabledTooltip
+    : selectedRunDetails.resubmittableCount > 0 && selectedRunDetails.resubmittableCount < selectedRunDetails.total
       ? retryPartialWarning
       : retrySelectedText;
 
@@ -585,6 +603,9 @@ export const RunHistoryPanel = () => {
   }, [multiSelectedIds]);
 
   const onBulkRetry = useCallback(async () => {
+    if (isStatelessWorkflow) {
+      return;
+    }
     setIsBulkActionInProgress(true);
     const selectedRuns = filteredRuns.filter((r) => multiSelectedIds.has(r.id) && !equals((r.properties?.workflow as any)?.mode, 'Draft'));
     for (const run of selectedRuns) {
@@ -605,7 +626,7 @@ export const RunHistoryPanel = () => {
       level: LogEntryLevel.Verbose,
       message: `Retried ${selectedRuns.length} runs.`,
     });
-  }, [filteredRuns, multiSelectedIds, queryClient]);
+  }, [filteredRuns, isStatelessWorkflow, multiSelectedIds, queryClient]);
 
   const onBulkCancel = useCallback(async () => {
     setIsBulkActionInProgress(true);
@@ -1041,7 +1062,8 @@ export const RunHistoryPanel = () => {
                       icon={<ResubmitIcon />}
                       size="small"
                       onClick={onBulkRetry}
-                      disabled={selectedRunDetails.resubmittableCount === 0 || isBulkActionInProgress}
+                      disabled={!isStatelessWorkflow && (selectedRunDetails.resubmittableCount === 0 || isBulkActionInProgress)}
+                      disabledFocusable={isStatelessWorkflow}
                       aria-label={retryTooltip}
                     />
                   </Tooltip>
@@ -1093,7 +1115,15 @@ export const RunHistoryPanel = () => {
       <DrawerBody>
         {inRunList ? (
           <div style={{ margin: '4px -16px' }}>
-            {!runsQuery.isFetching && filteredRuns?.length === 0 ? (
+            {runIdLookupError ? (
+              <MessageBar intent={'error'} layout={'multiline'}>
+                <MessageBarBody>
+                  <MessageBarTitle>{runLookupErrorMessageTitle}</MessageBarTitle>
+                  {parseErrorMessage(runIdLookupError)}
+                </MessageBarBody>
+              </MessageBar>
+            ) : null}
+            {!isFetchingRunList && !runIdLookupError && filteredRuns?.length === 0 ? (
               <Text className={styles.noRunsText} align={'center'}>
                 {noRunsText}
               </Text>
@@ -1136,7 +1166,11 @@ export const RunHistoryPanel = () => {
                 )}
               </>
             )}
-            {(runsQuery.isLoading || runsQuery.isFetchingNextPage) && <Spinner style={{ padding: '16px' }} />}
+            {(isRunIdLookup
+              ? runsByIdsQuery.isFetching && filteredRuns.length === 0
+              : runsQuery.isLoading || runsQuery.isFetchingNextPage) && (
+              <Spinner data-testid="run-list-spinner" style={{ padding: '16px' }} />
+            )}
           </div>
         ) : runQuery.error ? (
           <MessageBar intent={'error'} layout={'multiline'}>

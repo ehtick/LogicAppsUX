@@ -62,8 +62,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { type WebDriver, type WebElement, Workbench } from 'vscode-extension-tester';
+import { type WebDriver, Workbench } from 'vscode-extension-tester';
 import {
+  advanceToWorkspaceReview,
   clickCreateWorkspaceButton,
   deepVerifyWorkspace,
   fillStandardFormFields,
@@ -73,7 +74,6 @@ import {
   verifyWorkspaceOnDisk,
   waitForCreateWorkspaceFormReady,
   waitForExtensionReady,
-  waitForNextButton,
 } from './createWorkspaceShared';
 import { waitForExtensionValidationComplete } from './designerHelpers';
 import { captureScreenshot, clearBlockingUI } from './helpers';
@@ -133,7 +133,7 @@ const APP_NAME = IS_CODEFUL ? 'azuritecfapp' : 'azuriteapp';
 const WORKFLOW_NAME = IS_CODEFUL ? 'cfworkflow1' : 'workflow1';
 // Wizard radio label. `fillStandardFormFields` takes the DISPLAY label, not the short
 // manifest kind (see createWorkspace.behavior.test.ts:2580 for the codeful label).
-const APP_TYPE_LABEL = IS_CODEFUL ? 'Logic app (codeful)' : 'Logic app (Standard)';
+const APP_TYPE_LABEL = IS_CODEFUL ? 'Logic app (Codeful)' : 'Logic app (Codeless)';
 const WORKSPACE_DIR = path.join(WORKSPACE_PARENT_DIR, WORKSPACE_NAME);
 const PROJECT_DIR = path.join(WORKSPACE_DIR, APP_NAME);
 const WORKSPACE_FILE = path.join(WORKSPACE_DIR, `${WORKSPACE_NAME}.code-workspace`);
@@ -185,31 +185,6 @@ async function step(driver: WebDriver, label: string): Promise<void> {
   const tag = `${String(stepCounter).padStart(2, '0')}-${label}`;
   log(`step ${tag}`);
   await captureScreenshot(driver, `azurite-create-${tag}`, EXPLICIT_SCREENSHOT_DIR);
-}
-
-/**
- * SKILL.md rule 3: direct `element.click()` does not dispatch the native events
- * React's synthetic event system listens for inside a webview iframe, so clicks on
- * React elements go through the Actions API. We still fall back to `element.click()`
- * because that is what the green Phase 4.1a fixtures path uses for this same button.
- */
-async function clickReactElement(driver: WebDriver, element: WebElement, label: string): Promise<void> {
-  try {
-    await driver.executeScript('arguments[0].scrollIntoView({ block: "center" });', element);
-  } catch {
-    // Non-fatal: the element may already be in view.
-  }
-
-  try {
-    await driver.actions().move({ origin: element }).click().perform();
-    log(`Clicked "${label}" via the Selenium Actions API`);
-    return;
-  } catch (error) {
-    log(`Actions-API click on "${label}" failed (${error}); falling back to element.click()`);
-  }
-
-  await element.click();
-  log(`Clicked "${label}" via element.click()`);
 }
 
 function describeDirectory(directory: string): string {
@@ -285,11 +260,7 @@ async function createWorkspaceFromWebview(workbench: Workbench, driver: WebDrive
   });
   await step(driver, 'form-filled');
 
-  // SKILL.md rule 5: gate the Next click on validation success (the button turning
-  // enabled), never on mere visibility.
-  const nextButton = await waitForNextButton(driver);
-  await clickReactElement(driver, nextButton, 'Next');
-  await sleep(2000);
+  await advanceToWorkspaceReview(driver);
   await step(driver, 'review-page');
 
   log('Clicking "Create workspace" (3-attempt retry + on-disk verification)...');

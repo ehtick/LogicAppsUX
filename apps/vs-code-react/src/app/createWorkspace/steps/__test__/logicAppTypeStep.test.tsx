@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { configureStore } from '@reduxjs/toolkit';
-import { ProjectType } from '@microsoft/vscode-extension-logic-apps';
+import { ProjectType, WorkflowType } from '@microsoft/vscode-extension-logic-apps';
 import { Provider } from 'react-redux';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createWorkspaceSlice, type CreateWorkspaceState } from '../../../../state/createWorkspaceSlice';
 import { LogicAppTypeStep } from '../logicAppTypeStep';
+import { translateWorkflowType } from '../../utils/workflowType';
 
 vi.mock('../../createWorkspaceStyles', () => ({
   useCreateWorkspaceStyles: () =>
@@ -32,8 +33,8 @@ vi.mock('../../../../intl', () => ({
     LOGIC_APP_NAME_VALIDATION: 'Logic app name is invalid',
     LOGIC_APP_RULES_ENGINE: 'Rules engine',
     LOGIC_APP_RULES_ENGINE_DESCRIPTION: 'Add rules engine',
-    LOGIC_APP_STANDARD: 'Standard',
-    LOGIC_APP_STANDARD_DESCRIPTION: 'Create a standard project',
+    LOGIC_APP_CODELESS: 'Codeless',
+    LOGIC_APP_CODELESS_DESCRIPTION: 'Create a codeless project',
     PROJECT_NAME_EXISTS: 'Project already exists',
   }),
   workspaceMessages: {},
@@ -157,6 +158,27 @@ describe('LogicAppTypeStep', () => {
     expect(store.getState().createWorkspace.targetFramework).toBe('net472');
   });
 
+  it('translates a codeless workflow type when codeful is selected', () => {
+    const store = renderLogicAppType({ workflowType: WorkflowType.stateful });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Codeful' }));
+
+    expect(store.getState().createWorkspace.logicAppType).toBe(ProjectType.codeful);
+    expect(store.getState().createWorkspace.workflowType).toBe(WorkflowType.statefulCodeful);
+  });
+
+  it('translates a codeful workflow type when Codeless is selected', () => {
+    const store = renderLogicAppType({
+      logicAppType: ProjectType.codeful,
+      workflowType: WorkflowType.statelessCodeful,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Codeless' }));
+
+    expect(store.getState().createWorkspace.logicAppType).toBe(ProjectType.logicApp);
+    expect(store.getState().createWorkspace.workflowType).toBe(WorkflowType.stateless);
+  });
+
   it('uses the existing logic app combobox for custom code projects', () => {
     const store = renderLogicAppType({
       logicAppName: '',
@@ -222,7 +244,37 @@ describe('LogicAppTypeStep', () => {
     });
 
     // Radio buttons should not be rendered because shouldShowLogicAppSection is false
-    expect(screen.queryByRole('button', { name: 'Standard' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Codeless' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Custom code' })).not.toBeInTheDocument();
+  });
+});
+
+describe('translateWorkflowType', () => {
+  it.each([
+    [WorkflowType.stateful, WorkflowType.statefulCodeful],
+    [WorkflowType.stateless, WorkflowType.statelessCodeful],
+    [WorkflowType.agentic, WorkflowType.agenticCodeful],
+    [WorkflowType.agent, WorkflowType.agentCodeful],
+  ])('translates codeless %s to codeful %s', (codelessWorkflowType, codefulWorkflowType) => {
+    expect(translateWorkflowType(codelessWorkflowType, ProjectType.codeful)).toBe(codefulWorkflowType);
+  });
+
+  it.each([
+    [WorkflowType.statefulCodeful, WorkflowType.stateful],
+    [WorkflowType.statelessCodeful, WorkflowType.stateless],
+    [WorkflowType.agenticCodeful, WorkflowType.agentic],
+    [WorkflowType.agentCodeful, WorkflowType.agent],
+  ])('translates codeful %s to codeless %s', (codefulWorkflowType, codelessWorkflowType) => {
+    expect(translateWorkflowType(codefulWorkflowType, ProjectType.logicApp)).toBe(codelessWorkflowType);
+  });
+
+  it.each([
+    [ProjectType.logicApp, 'Future-Workflow-Type'],
+    [ProjectType.codeful, 'Future-Workflow-Type'],
+    [ProjectType.logicApp, 'constructor'],
+    [ProjectType.codeful, 'toString'],
+    [ProjectType.logicApp, '__proto__'],
+  ])('preserves unknown workflow type %s for %s projects', (projectType, workflowType) => {
+    expect(translateWorkflowType(workflowType, projectType)).toBe(workflowType);
   });
 });

@@ -42,6 +42,7 @@ vi.mock('../../../../core/state/designerView/designerViewSelectors', async (impo
   const original = (await importOriginal()) as object;
   return {
     ...original,
+    useIsStatelessWorkflow: vi.fn(),
     useWorkflowHasAgentLoop: vi.fn(),
   };
 });
@@ -193,6 +194,7 @@ describe('RunHistoryPanel', () => {
     (PanelSelectors.useIsRunHistoryCollapsed as Mock).mockReturnValue(false);
     (WorkflowSelectors.useRunInstance as Mock).mockReturnValue(null);
     (DesignerOptionsSelectors.useMonitoringView as Mock).mockReturnValue(true);
+    (DesignerViewSelectors.useIsStatelessWorkflow as Mock).mockReturnValue(false);
     (DesignerViewSelectors.useWorkflowHasAgentLoop as Mock).mockReturnValue(false);
     (RunsQueries.useAllRuns as Mock).mockReturnValue(mockRuns);
     (RunsQueries.useRun as Mock).mockReturnValue({ data: null, isFetching: false, refetch: mockRunRefetch });
@@ -880,6 +882,19 @@ describe('RunHistoryPanel', () => {
       expect(retryButton).toBeInTheDocument();
       expect(retryButton).not.toBeDisabled();
     });
+
+    it('should disable bulk retry with stateless tooltip for stateless workflows', () => {
+      (DesignerViewSelectors.useIsStatelessWorkflow as Mock).mockReturnValue(true);
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'Toggle multi-select' }));
+      fireEvent.click(screen.getByTestId(`multi-select-checkbox-${mockRuns[0].id}`));
+
+      const retryButton = screen.getByRole('button', {
+        name: 'Retrying runs is disabled for stateless workflows. Switch to stateful in workflow settings to enable this.',
+      });
+      expect(retryButton).toHaveAttribute('aria-disabled', 'true');
+      expect(retryButton).not.toBeDisabled();
+    });
   });
 
   // ──────────────────────────────────────────────────────────
@@ -941,6 +956,48 @@ describe('RunHistoryPanel', () => {
 
       // Load more should be hidden now
       expect(screen.queryByText('Load more')).not.toBeInTheDocument();
+    });
+
+    it('should show a loading state instead of "No runs found" while the run ID lookup is in flight', () => {
+      (RunsQueries.useRunsByIds as Mock).mockImplementation((ids: string[]) => ({
+        data: [],
+        isFetching: ids.length > 0,
+        isError: false,
+        error: undefined,
+        refetch: vi.fn(),
+      }));
+      renderPanel();
+
+      fireEvent.change(screen.getByPlaceholderText('Enter run ID'), { target: { value: validRunId } });
+
+      expect(screen.queryByText('No runs found')).not.toBeInTheDocument();
+      expect(screen.getByTestId('run-list-spinner')).toBeInTheDocument();
+    });
+
+    it('should show "No runs found" when the run ID lookup finds no run', () => {
+      renderPanel();
+
+      fireEvent.change(screen.getByPlaceholderText('Enter run ID'), { target: { value: validRunId } });
+
+      expect(screen.getByText('No runs found')).toBeInTheDocument();
+      expect(screen.queryByText('Failed to look up run')).not.toBeInTheDocument();
+    });
+
+    it('should show a lookup error instead of "No runs found" when the run ID lookup fails', () => {
+      (RunsQueries.useRunsByIds as Mock).mockImplementation((ids: string[]) => ({
+        data: [],
+        isFetching: false,
+        isError: ids.length > 0,
+        error: ids.length > 0 ? new Error('Authorization failed') : undefined,
+        refetch: vi.fn(),
+      }));
+      renderPanel();
+
+      fireEvent.change(screen.getByPlaceholderText('Enter run ID'), { target: { value: validRunId } });
+
+      expect(screen.getByText('Failed to look up run')).toBeInTheDocument();
+      expect(screen.getByText('Authorization failed')).toBeInTheDocument();
+      expect(screen.queryByText('No runs found')).not.toBeInTheDocument();
     });
   });
 });
